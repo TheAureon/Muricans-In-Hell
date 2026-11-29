@@ -574,8 +574,13 @@ export class Demons {
       const anim = mesh.geometry.attributes.iAnim;
       const style = t.def.anim;
       const stride = STRIDE[style] || 3;
+      // Only send the graphics card the demons up to the last living one
+      // (new ones always take the first free slot, so the living stay at
+      // the front): no drawing (or shadow-casting) of an empty pool.
+      let last = -1;
       for (const d of t.pool) {
         if (!d.alive) continue;
+        last = d.index;
         const speed = Math.hypot(d.vel.x, d.vel.z);
         // Legs cycle with distance covered, so feet don't slide.
         d.phase += dt * (speed * stride + 0.3);
@@ -599,6 +604,8 @@ export class Demons {
         mesh.setMatrixAt(d.index, _dummy.matrix);
         anim.setXYZW(d.index, d.phase, airborne ? 1 : m, d.lunge, d.flash);
       }
+      mesh.count = last + 1;
+      mesh.visible = last >= 0;
       mesh.instanceMatrix.needsUpdate = true;
       anim.needsUpdate = true;
     }

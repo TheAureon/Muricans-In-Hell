@@ -31,9 +31,11 @@ export class Dust {
   }
 
   update(dt) {
+    let any = false;
     for (let i = 0; i < this.max; i++) {
       const p = this.parts[i];
       if (p.life <= 0) continue;
+      any = true;
       p.life -= dt;
       p.pos.addScaledVector(p.vel, dt);
       p.vel.multiplyScalar(1 - dt * 2.5);
@@ -41,6 +43,7 @@ export class Dust {
       const t = 1 - p.life / p.maxLife;
       this.#write(i, p.life > 0 ? p.size * (0.4 + t * 1.2) * (1 - t * t) : 0);
     }
+    this.mesh.visible = any; // (nothing puffing: skip drawing the whole pool)
     this.mesh.instanceMatrix.needsUpdate = true;
   }
 
