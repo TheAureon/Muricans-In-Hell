@@ -11,6 +11,7 @@ export function createGround(scene, physics, region, hazards = null) {
   const p = region.palette;
   const size = region.terrain.size;
   const rand = makeRandom(region.id.length * 9973);
+  farTiles.length = 0; // (a fresh region)
 
   // ---- Visible ground: flat-shaded triangles with patchy ash colors ----
   const segs = Math.round(size / region.terrain.patchSize);
@@ -52,11 +53,16 @@ export function createGround(scene, physics, region, hazards = null) {
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geo.computeVertexNormals();
   // (Mirror Wastes: the whole ground is polished glass and chrome)
-  const ground = new THREE.Mesh(geo, region.mirror && region.mirror.glassFloor !== false
+  const groundMat = region.mirror && region.mirror.glassFloor !== false
     ? litMaterial({ vertexColors: true, flatShading: true, roughness: 0.12, metalness: 0.85, envMap: mirrorEnv() })
-    : litMaterial({ vertexColors: true, flatShading: true, roughness: 1 }));
-  ground.receiveShadow = true;
-  scene.add(ground);
+    : litMaterial({ vertexColors: true, flatShading: true, roughness: 1 });
+  // Cut into tiles (the very same triangles), so the parts of the ground
+  // behind the camera are skipped instead of drawn every frame.
+  for (const tile of splitIntoTiles(geo, GROUND_TILE)) {
+    const ground = new THREE.Mesh(tile, groundMat);
+    ground.receiveShadow = true;
+    scene.add(ground);
+  }
 
   // ---- Physics ground: one big flat slab ----
   // (Under water regions it sits below the deepest water: the car follows
@@ -119,6 +125,38 @@ export function createGround(scene, physics, region, hazards = null) {
   else if (arena) createArena(scene, physics, arena, p, rand);
 
   return { size, half, keepClear };
+}
+
+// Splits a non-indexed geometry (3 vertices per triangle) into square tiles
+// by where each triangle's middle is. Every triangle keeps all its data.
+const GROUND_TILE = 250; // meters
+function splitIntoTiles(geo, tileSize) {
+  const pos = geo.attributes.position;
+  const names = Object.keys(geo.attributes);
+  const buckets = new Map();
+  for (let tri = 0; tri < pos.count / 3; tri++) {
+    const i0 = tri * 3;
+    const cx = (pos.getX(i0) + pos.getX(i0 + 1) + pos.getX(i0 + 2)) / 3;
+    const cz = (pos.getZ(i0) + pos.getZ(i0 + 1) + pos.getZ(i0 + 2)) / 3;
+    const key = Math.floor(cx / tileSize) + ',' + Math.floor(cz / tileSize);
+    let b = buckets.get(key);
+    if (!b) buckets.set(key, (b = []));
+    b.push(tri);
+  }
+  const out = [];
+  for (const tris of buckets.values()) {
+    const g = new THREE.BufferGeometry();
+    for (const name of names) {
+      const src = geo.attributes[name], n = src.itemSize;
+      const arr = new src.array.constructor(tris.length * 3 * n);
+      tris.forEach((tri, k) => arr.set(src.array.subarray(tri * 3 * n, tri * 3 * n + 3 * n), k * 3 * n));
+      g.setAttribute(name, new THREE.BufferAttribute(arr, n, src.normalized));
+    }
+    g.computeBoundingSphere();
+    out.push(g);
+  }
+  geo.dispose();
+  return out;
 }
 
 const ROCK_GEO = new THREE.IcosahedronGeometry(1, 0);
@@ -592,18 +630,44 @@ const PROP_BUILDERS = {
   }),
 };
 
-// Uses one "instanced" mesh per prop type: hundreds of copies drawn in a
-// single go, which keeps the game fast.
+// Each prop type is drawn with "instanced" meshes: hundreds of copies drawn
+// in a single go, which keeps the game fast. The region is cut into square
+// TILES with one instanced mesh per tile, so the graphics card only gets the
+// tiles the camera (or the sun's shadow camera) can actually see, instead of
+// every copy in the whole region every frame.
+const TILE = 250; // meters
+
+// Small props (pebbles, reeds...) far out in the fog. Past the fog's far end
+// everything is drawn in plain fog color on fog-colored ground, so a tiny
+// prop out there can't be seen at all: those tiles are skipped. Tall props
+// are always kept (their outline can still show against the sky).
+const SMALL_PROP = 1.5; // meters: props never taller than this count as small
+const farTiles = []; // { mesh, x, z, r } for small-prop tiles
+const _farCam = new THREE.Vector3();
+
+// Call once per frame before drawing: hides small-prop tiles past the fog.
+export function updateSceneryDistance(camera, scene) {
+  if (!farTiles.length || !scene.fog || scene.fog.far == null) return;
+  camera.getWorldPosition(_farCam);
+  const far = scene.fog.far;
+  for (const t of farTiles) {
+    const d = Math.hypot(t.x - _farCam.x, t.z - _farCam.z) - t.r; // nearest the tile gets
+    t.mesh.visible = d < far;
+  }
+}
+
 function placeProps(scene, physics, prop, b, half, keepClear, rand) {
   const { RAPIER, world } = physics;
-  const mesh = new THREE.InstancedMesh(b.geometry, b.material, prop.count);
-  mesh.castShadow = b.shadows;
-  mesh.receiveShadow = b.shadows;
   const dummy = new THREE.Object3D();
   const base = new THREE.Color(b.material.color);
   const col = new THREE.Color();
   const fixedBody = prop.solid ? world.createRigidBody(RAPIER.RigidBodyDesc.fixed()) : null;
+  if (!b.geometry.boundingBox) b.geometry.computeBoundingBox();
+  const small = b.material.fog !== false && b.geometry.boundingBox.max.y * prop.maxScale * 2 < SMALL_PROP;
 
+  // Same placement as always (same random numbers in the same order), just
+  // sorted into tiles afterwards.
+  const tiles = new Map();
   for (let i = 0; i < prop.count; i++) {
     let x, z;
     do {
@@ -617,8 +681,11 @@ function placeProps(scene, physics, prop, b, half, keepClear, rand) {
     b.place(dummy, rand.range(prop.minScale, prop.maxScale), rand);
     dummy.position.y += terrain.height(x, z); // sit on the hills
     dummy.updateMatrix();
-    mesh.setMatrixAt(i, dummy.matrix);
-    mesh.setColorAt(i, col.copy(base).multiplyScalar(1 - b.colorJitter / 2 + rand() * b.colorJitter));
+    const key = Math.floor(x / TILE) + ',' + Math.floor(z / TILE);
+    let t = tiles.get(key);
+    if (!t) tiles.set(key, (t = { matrices: [], colors: [] }));
+    t.matrices.push(dummy.matrix.clone());
+    t.colors.push(col.copy(base).multiplyScalar(1 - b.colorJitter / 2 + rand() * b.colorJitter).clone());
 
     if (fixedBody && b.collider) {
       for (const desc of [].concat(b.collider(RAPIER, dummy))) {
@@ -628,9 +695,21 @@ function placeProps(scene, physics, prop, b, half, keepClear, rand) {
       }
     }
   }
-  mesh.instanceMatrix.needsUpdate = true;
-  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-  scene.add(mesh);
+  for (const t of tiles.values()) {
+    const mesh = new THREE.InstancedMesh(b.geometry, b.material, t.matrices.length);
+    mesh.castShadow = b.shadows;
+    mesh.receiveShadow = b.shadows;
+    t.matrices.forEach((m, i) => mesh.setMatrixAt(i, m));
+    t.colors.forEach((c, i) => mesh.setColorAt(i, c));
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    mesh.computeBoundingSphere(); // (around this tile's copies only: what makes skipping work)
+    scene.add(mesh);
+    if (small) {
+      const s = mesh.boundingSphere;
+      farTiles.push({ mesh, x: s.center.x, z: s.center.z, r: s.radius });
+    }
+  }
 }
 
 // The boss arena: a scorched circle ringed by giant bone spikes (with four

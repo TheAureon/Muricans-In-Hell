@@ -111,9 +111,11 @@ export class Gore {
 
   update(dt) {
     const d = this.dummy;
+    let any = false;
     for (let i = 0; i < this.chunkData.length; i++) {
       const c = this.chunkData[i];
       if (c.life <= 0) continue;
+      any = true;
       c.life -= dt;
       c.vel.y -= GRAVITY * dt;
       c.pos.addScaledVector(c.vel, dt);
@@ -134,6 +136,7 @@ export class Gore {
       d.updateMatrix();
       this.chunks.setMatrixAt(i, d.matrix);
     }
+    this.chunks.visible = any; // (no chunks flying: skip drawing, and their shadows)
     this.chunks.instanceMatrix.needsUpdate = true;
 
     for (let i = 0; i < this.splatData.length; i++) {

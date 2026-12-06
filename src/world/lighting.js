@@ -14,6 +14,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { GFX } from '../core/graphics.js';
+import { updateSceneryDistance } from './ground.js';
 
 export class Lighting {
   constructor({ renderer, scene, camera, lights, car }) {
@@ -132,6 +133,7 @@ export class Lighting {
   }
 
   render() {
+    updateSceneryDistance(this.camera, this.scene); // (skip tiny far-off props hidden in the fog)
     if (this.composer) this.composer.render();
     else this.renderer.render(this.scene, this.camera);
   }
