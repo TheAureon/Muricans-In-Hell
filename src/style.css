@@ -465,3 +465,8 @@ body.garage-open #jobs-btn, body.garage-open #jobs, body.garage-open #jcompass {
   background: #200404d0; border: 1px solid #ff502080; border-radius: 6px; padding: 6px 16px; color: #fff; font: 13px system-ui, sans-serif; }
 #event-hud b { display: block; font: 18px 'Arial Black', Impact, sans-serif; color: #ff7040; letter-spacing: 2px; }
 #event-hud span { color: #fffc; }
+
+/* Floating words in the world: CRIT!, LUCKY x3, crate rarity */
+#popups { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 6; }
+.pop3d { position: absolute; left: 0; top: 0; font-family: 'Arial Black', Impact, sans-serif; font-weight: 900; font-style: italic; white-space: nowrap; letter-spacing: 1px;
+  text-shadow: 0 0 10px currentColor, 0 3px 0 #000, 0 0 2px #000; will-change: transform, opacity; }

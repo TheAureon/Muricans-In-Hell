@@ -117,6 +117,8 @@ export const RADIO = {
   ],
   leaveBase: [['doc', 'You\'re outside the walls. Everything out there wants to eat you. Run it over first.']],
   firstKill: [['you', 'Splat.'], ['doc', 'Ram them at forty plus. Physics works down here too. Mostly.']],
+  firstCrate: [['doc', 'A supply crate! Infernal Petroleum leaves them lying all over Hell. The color tells you how good: gray, blue, purple... and if you ever see a GOLD one, go get it.']],
+  firstCrit: [['doc', 'Critical hit! Every so often a shot or a hit lands just right and does way more damage.']],
   firstSouls: [['doc', 'Those blue wisps are souls. Hell\'s money, apparently. They go straight in the bank. Spend them in the garage.']],
   firstLoss: [['doc', 'You\'re shedding parts! Press E to grab the scrap. I can bolt it back on at base.']],
   nearTitan: [['doc', 'Huge heat signature dead ahead. Something big is sleeping in that ring of bones.']],

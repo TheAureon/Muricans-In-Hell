@@ -350,6 +350,9 @@ export class Car {
     }
   }
 
+  // Heal everything still attached by `hp` (a loot crate's repair kit).
+  heal(hp) { if (!this.wrecked) this.#regen(hp); }
+
   // quiet = no red screen flash (for slow burns).
   damagePiece(pc, amount, quiet = false) {
     if (SETTINGS.dev.noDamage || this.invulnerable) return; // dev mode / title-screen demo: invincible

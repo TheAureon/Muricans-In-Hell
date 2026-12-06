@@ -57,6 +57,8 @@ import { PaintShop, paintById } from './vehicle/paint.js';
 import { Bounty } from './demons/bounties.js';
 import { Race } from './world/race.js';
 import { Secrets } from './world/secrets.js';
+import { Loot } from './world/loot.js';
+import { Popups } from './ui/popups.js';
 import { Events } from './world/events.js';
 import { applyPaint } from './vehicle/carModel.js';
 import { Beacons } from './world/beacon.js';
@@ -222,8 +224,11 @@ async function main() {
   const race = new Race(scene, region, regionSpawn(), { hud, audio, radio, jobs, progress, souls });
   // Hidden stashes (lore notes, souls, secret paint jobs).
   const secrets = new Secrets(scene, region, { hud, audio, radio, jobs, souls, paints });
+  // Loot crates and floating "CRIT!" words.
+  const popups = new Popups();
+  const loot = new Loot(scene, region, { hud, audio, radio, jobs, souls, paints, progress, gore, chase, popups, get lighting() { return lighting; } });
   // Random events (stampedes, fire rain, oil convoys, soul storms).
-  const events = new Events(scene, region, { demons, projectiles, souls, hud, audio, radio, jobs, gore, sparks, chase });
+  const events = new Events(scene, region, { loot, demons, projectiles, souls, hud, audio, radio, jobs, gore, sparks, chase });
   // Everything you can shoot that isn't a demon: turrets, mirrors, the oil tanker.
   Object.defineProperty(demons, 'targets', { get: () => [...(foundry?.turrets || []), ...(mirrors?.targets || []), ...events.targets] });
   jobLog.tabs.push({ id: 'notes', label: 'NOTES', sub: 'Secrets you found: Infernal Petroleum\'s dirty laundry.', html: () => secrets.html(REGIONS) });
@@ -231,15 +236,39 @@ async function main() {
   demons.onKill = (d, source) => {
     lighting.flash(d.pos, d.def.heavy ? 1.5 : 0.6);
     if (mode === 'title') return; // the title-screen movie doesn't earn souls
-    if (bounty.isBounty(d)) {
+    const wasBounty = bounty.isBounty(d);
+    if (wasBounty) {
       hud.banner('BOUNTY CLAIMED', `${d.bounty.name} is dead.`, 5);
       souls.burst(d.pos, 40);
       jobs.emit('bounty');
     }
     radio.say('firstKill');
     jobs.emit('kill', { type: d.type, source });
-    const P = SETTINGS.progression;
-    souls.burst(d.pos, (P.souls[d.type] || 1) * (source === 'ram' ? P.ramBonus : 1) * (1 + (car.stats.soulMult || 0)));
+    const P = SETTINGS.progression, L = SETTINGS.loot;
+    // Lucky kills: x3 souls, or now and then a x10 JACKPOT.
+    const roll = Math.random();
+    const luck = roll < L.jackpotChance ? 10 : roll < L.luckyChance ? 3 : 1;
+    if (luck > 1) {
+      popups.add(d.pos.clone().setY(d.pos.y + 2.5), luck === 10 ? 'JACKPOT x10!' : 'LUCKY x3', { color: luck === 10 ? '#ffd030' : '#7dffb0', size: luck === 10 ? 44 : 30, life: 1.5, rise: 3 });
+      if (luck === 10) { audio.chime(); hud.toast('JACKPOT! That demon was worth 10x the souls!'); }
+      jobs.emit('lucky', { mult: luck });
+    }
+    souls.burst(d.pos, (P.souls[d.type] || 1) * (source === 'ram' ? P.ramBonus : 1) * (1 + (car.stats.soulMult || 0)) * luck);
+    // Loot: bounties always drop an EPIC (or better) crate; anything else might drop one.
+    if (wasBounty) loot.drop(d.pos, { min: 'epic' });
+    else loot.maybeDrop(d);
+  };
+  let lastCritPop = 0;
+  demons.onCrit = (d, source) => {
+    if (mode !== 'play' || (d.isBoss && d.state === 'dead')) return;
+    jobs.emit('crit', { source });
+    radio.say('firstCrit');
+    const now = performance.now();
+    if (source === 'gun' && now - lastCritPop < 180) return; // (machine guns crit a lot: don't flood the screen)
+    lastCritPop = now;
+    const at = (d.pos || car.currPos).clone();
+    at.y += (d.isBoss ? 6 : 2);
+    popups.add(at, 'CRIT!', { color: source === 'ram' ? '#ff5030' : '#ffe040', size: source === 'ram' ? 34 : 24, life: 0.9 });
   };
   const scrap = new Scrap(scene);
 
@@ -272,6 +301,8 @@ async function main() {
     },
     onDefeated: () => {
       setTimeout(() => salvage(), 4000);
+      // A gold crate drops next to you (not out where the boss died: that could be lava or deep water).
+      setTimeout(() => { const at = car.currPos.clone().lerp(boss.pos, 10 / Math.max(10, car.currPos.distanceTo(boss.pos))); loot.drop(at.setY(car.currPos.y + 4), { min: 'legendary' }); }, 2500);
       setTimeout(() => radio.say(region.radio?.bossDead), 1500);
       if (region.radio?.afterBoss) setTimeout(() => radio.say(region.radio.afterBoss), 16000);
       if (region.finale) { // THE END
@@ -432,6 +463,8 @@ async function main() {
       mirrors?.reset();
       souls.clear();
       scrap.clear();
+      loot.clearDrops();
+      popups.clear();
       stats.reset();
       if (boss && boss.state !== 'dead') boss.reset();
       camera.fov = SETTINGS.camera.fov;
@@ -753,6 +786,7 @@ async function main() {
       bounty.update(dt, car, !SETTINGS.dev.noEnemies);
       race.update(dt, car, true);
       secrets.update(dt, car, true);
+      loot.update(dt, car, true);
       events.update(dt, car, { allowed: !race.racing && !(boss?.awake && boss.state !== 'dead') && !base?.contains(car.currPos) && !SETTINGS.dev.noEnemies });
       if (!car.wrecked) record.on('drive', { dt, speed: car.speed, airborne: !car.grounded });
       if (!car.wrecked && car.onLava > 0 && car.grounded) jobs.emit('lava', { dt });
@@ -884,6 +918,7 @@ async function main() {
     } else hud.jobPointer(null);
     bullets.update(dt);
     gore.update(dt);
+    popups.update(dt, camera);
     stats.tick(dt);
     embers.update(dt, car.position);
     followPlayer(car.position);
@@ -911,7 +946,7 @@ async function main() {
   });
 
   // Handy for debugging in the browser console.
-  window.HELLDRIVERS = { dev, progress, souls, boss, projectiles, car, chase, lighting, SETTINGS, physics, scene, camera, demons, stats, garage, scrap, region, hazards, gate, travelTo, base, tele, radio, jobs, jobLog, foundry, mirrors, race, bounty, record, secrets, events };
+  window.HELLDRIVERS = { dev, progress, souls, boss, projectiles, car, chase, lighting, SETTINGS, physics, scene, camera, demons, stats, garage, scrap, region, hazards, gate, travelTo, base, tele, radio, jobs, jobLog, foundry, mirrors, race, bounty, record, secrets, events, loot, popups };
 }
 
 // A full-screen message with buttons (graphics trouble).

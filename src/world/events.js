@@ -204,6 +204,12 @@ export class Events {
     const bonus = e.kind === 'soulStorm' ? 0 : 60 + this.level * 30;
     if (bonus) this.fx.souls.burst(this.fx.demons.car?.currPos.clone().setY((this.fx.demons.car?.currPos.y || 0) + 3) || new THREE.Vector3(), bonus);
     this.fx.hud.banner(e.kind === 'convoy' ? 'TANKER DESTROYED!' : 'SURVIVED!', bonus ? `+${bonus} bonus souls` : 'Nice haul.', 4);
+    // ...and a supply crate (RARE or better) drops right in front of you.
+    const car = this.fx.demons.car;
+    if (car && !car.wrecked) {
+      const ahead = new THREE.Vector3(0, 0, 12).applyQuaternion(car.currRot).add(car.currPos);
+      this.fx.loot?.drop(ahead.setY(car.currPos.y + 6), { min: 'rare' });
+    }
     this.fx.jobs.emit('event');
   }
 

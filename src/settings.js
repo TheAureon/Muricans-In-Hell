@@ -260,6 +260,30 @@ export const SETTINGS = {
     keepOnWreck: true,
   },
 
+  // LUCK: crits, lucky kills and loot crates (see world/loot.js).
+  loot: {
+    // Critical hits: chance per bullet / per ram, and how much harder they hit.
+    critChance: { gun: 0.08, ram: 0.15 },
+    critMult: 2.5,
+    // Lucky kills: chance a kill pays x3 souls, or (rarer) x10 JACKPOT.
+    luckyChance: 0.06,
+    jackpotChance: 0.006,
+    // Chance a demon drops a crate when it dies (heavy = brutes and other big ones).
+    dropChance: { normal: 0.035, heavy: 0.3 },
+    // Crates lying around each region, and how long until an opened one is replaced (s).
+    worldCrates: 10,
+    respawnTime: 150,
+    // Dropped crates vanish after this long (s).
+    dropLife: 90,
+    // How often each rarity comes up (weights): world crates, then demon drops.
+    weights: {
+      world: { common: 50, rare: 32, epic: 14, legendary: 4 },
+      drop:  { common: 70, rare: 24, epic: 5,  legendary: 1 },
+    },
+    // Souls inside each rarity [min, max] (more in later regions).
+    souls: { common: [15, 40], rare: [60, 150], epic: [200, 400], legendary: [500, 1000] },
+  },
+
   // What parts cost in the garage. "unlock" = one-time souls to unlock
   // the part (0 = available from the start), "price" = souls per part.
   shop: {

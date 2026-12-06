@@ -4,7 +4,8 @@
 //
 // It listens to the same game events the jobs do (see missions/goals.js),
 // plus a few of its own: wreck { cause }, souls { n }, jobDone {},
-// secret {}, bounty {}, race {}, event {}, drive { dt, speed, airborne }.
+// secret {}, bounty {}, race {}, event {}, drive { dt, speed, airborne },
+// crate { rarity }, crit { source }, lucky { mult }.
 import { DEMON_TYPES } from '../demons/demonTypes.js';
 import { SETTINGS } from '../settings.js';
 
@@ -17,6 +18,7 @@ const BLANK = () => ({
   souls: 0, jobs: 0, secrets: 0, bounties: 0, races: 0, events: 0, teleporters: 0,
   distance: 0, topSpeed: 0, longestJump: 0, airTime: 0, driftTime: 0, lavaTime: 0, floatTime: 0,
   playTime: 0, mirrorsSmashed: 0,
+  crates: 0, cratesBy: {}, crits: 0, lucky: 0, jackpots: 0,
 });
 
 // Nice names for things that aren't demons.
@@ -57,6 +59,9 @@ export class Record {
       case 'bounty': d.bounties++; this.save(); break;
       case 'race': d.races++; this.save(); break;
       case 'event': d.events++; break;
+      case 'crate': d.crates++; d.cratesBy[e.rarity] = (d.cratesBy[e.rarity] || 0) + 1; if (e.rarity !== 'common') this.save(); break;
+      case 'crit': d.crits++; break;
+      case 'lucky': if (e.mult >= 10) d.jackpots++; else d.lucky++; break;
       case 'drift': d.driftTime += e.dt; break;
       case 'lava': d.lavaTime += e.dt; break;
       case 'float': d.floatTime += e.dt; break;
@@ -99,6 +104,14 @@ export class Record {
         ['Bosses killed', d.bosses],
         ['Mirrors smashed', d.mirrorsSmashed],
         ...killList,
+      ]],
+      ['LUCK', [
+        ['Crates opened', d.crates],
+        ['Rare / Epic', `${d.cratesBy.rare || 0} / ${d.cratesBy.epic || 0}`],
+        ['Legendary crates', d.cratesBy.legendary || 0],
+        ['Critical hits', d.crits],
+        ['Lucky kills (x3)', d.lucky],
+        ['Jackpots (x10)', d.jackpots],
       ]],
       ['STUNTS', [
         ['Longest jump', `${d.longestJump.toFixed(1)} s`],

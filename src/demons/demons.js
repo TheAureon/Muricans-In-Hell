@@ -234,6 +234,12 @@ export class Demons {
   // ---------------------------------------------------------------- damage
   // source: 'gun' or 'ram'. push: direction/velocity for gore.
   damage(d, amount, source, push) {
+    // Critical hits: now and then a bullet or a ram lands just right.
+    const L = SETTINGS.loot;
+    if ((d.alive || d.isBoss || d.isTarget) && !d.illusion && L.critChance[source] && Math.random() < L.critChance[source]) {
+      amount *= L.critMult;
+      this.onCrit?.(d, source);
+    }
     if (d.isBoss || d.isTarget) return d.takeHit(amount, source, push);
     if (!d.alive) return false;
     if (d.illusion) { this.#shatterIllusion(d); return false; }

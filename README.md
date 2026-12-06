@@ -54,6 +54,16 @@ there).
   radios when you're close. Read the notes in the logbook (**J** → NOTES).
 - **Random events:** every couple of minutes something happens: a demon
   stampede, fire rain, an oil convoy to blow up, or a soul storm.
+- **Loot crates:** supply crates lie around every region (look for the
+  colored light beams) and demons sometimes drop one (big demons more
+  often). Drive into one to smash it open. The color is the rarity:
+  gray COMMON, blue RARE, purple EPIC, gold LEGENDARY. Inside: souls, spare
+  parts, repairs, free part unlocks, paint jobs, even copies of boss parts.
+  Bounties always drop an EPIC or better, bosses a LEGENDARY, and surviving
+  a random event drops a RARE or better.
+- **Luck:** bullets and rams sometimes land a **CRIT!** (2.5x damage), and
+  some kills are **LUCKY** (x3 souls) or even a **JACKPOT** (x10). All the
+  odds are in `settings.js` under `loot`.
 - **Logbook (J):** JOBS, STATS (your lifetime record) and NOTES. **TAB**
   flips pages. STATS is also on the title menu.
 
