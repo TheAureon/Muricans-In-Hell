@@ -27,6 +27,7 @@ import { makePieceModel } from '../vehicle/pieceModel.js';
 import { REGIONS } from '../regions/index.js';
 import { PAINTS, paintById } from '../vehicle/paint.js';
 import { applyPaint } from '../vehicle/carModel.js';
+import { terrain } from '../world/terrain.js';
 
 const KMH = 3.6;
 const PART_LIST = Object.keys(PART_TYPES);
@@ -116,6 +117,7 @@ export class Garage {
     this.controls.enabled = true;
     this.controls.update();
     this.gridLines.visible = true;
+    this.#showStage(true);
     // The mechanics patch up everything that's still attached.
     this.car.build.repairAll();
     this.history = [];
@@ -133,6 +135,7 @@ export class Garage {
     this.camera.fov = this.savedFov;
     this.camera.updateProjectionMatrix();
     this.gridLines.visible = false;
+    this.#showStage(false);
     this.ghost.visible = false;
     this.removeMark.visible = false;
     this.missingGhosts.visible = false;
@@ -140,8 +143,45 @@ export class Garage {
     this.car.savedBuild = this.car.build.snapshot(); // (the build as you left the garage)
   }
 
-  update() {
+  // The work bay: a glowing ring on the floor under the car.
+  #showStage(on) {
+    if (!this.stage) {
+      const g = (this.stage = new THREE.Group());
+      const cv = document.createElement('canvas');
+      cv.width = cv.height = 128;
+      const c = cv.getContext('2d'), grad = c.createRadialGradient(64, 64, 0, 64, 64, 64);
+      grad.addColorStop(0, '#ff6a3070'); grad.addColorStop(0.6, '#ff502025'); grad.addColorStop(1, '#ff502000');
+      c.fillStyle = grad; c.fillRect(0, 0, 128, 128);
+      const glow = new THREE.Mesh(new THREE.PlaneGeometry(11, 11), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+      glow.rotation.x = -Math.PI / 2;
+      const ringMat = new THREE.MeshBasicMaterial({ color: 0xff6a30, transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+      this.ring = new THREE.Mesh(new THREE.RingGeometry(4.1, 4.25, 64), ringMat);
+      this.ring.rotation.x = -Math.PI / 2;
+      // tick marks around the ring (a turntable look)
+      const ticks = new THREE.Group();
+      const tickGeo = new THREE.PlaneGeometry(0.06, 0.4);
+      for (let i = 0; i < 48; i++) {
+        const t = new THREE.Mesh(tickGeo, ringMat);
+        const a = (i / 48) * Math.PI * 2;
+        t.position.set(Math.cos(a) * 4.55, 0, Math.sin(a) * 4.55);
+        t.rotation.set(-Math.PI / 2, 0, -a + Math.PI / 2);
+        if (i % 4) t.scale.y = 0.5;
+        ticks.add(t);
+      }
+      this.ticks = ticks;
+      g.add(glow, this.ring, ticks);
+      g.renderOrder = 1;
+    }
+    if (on) {
+      const p = this.car.position;
+      this.stage.position.set(p.x, terrain.height(p.x, p.z) + 0.06, p.z);
+      this.car.model.root.parent?.add(this.stage);
+    } else this.stage.removeFromParent();
+  }
+
+  update(dt = 0.016) {
     if (!this.open) return;
+    if (this.ticks) this.ticks.rotation.y += dt * 0.15;
     this.controls.update();
     for (const f of this.car.boosterFlames) f.visible = false;
   }
@@ -371,7 +411,9 @@ export class Garage {
   }
 
   #select(type) {
+    if (type !== this.selected) this.audio.tick?.();
     this.selected = type;
+    this.inspect = type;
     this.#pick();
     this.#refreshUI();
   }
@@ -387,37 +429,61 @@ export class Garage {
     ui.id = 'garage';
     ui.style.display = 'none';
     ui.innerHTML = `
-      <div class="g-title">🔧 GARAGE <small>the game is paused · you stay in the car, the mechanics do the rest</small></div>
-      <div class="g-souls"></div>
-      <div class="g-parts">
+      <div class="g-top">
+        <div class="g-title">GARAGE<small>Game paused · you stay in the car, the mechanics do the rest</small></div>
+        <div class="g-souls"></div>
+      </div>
+      <div class="g-left">
+        <div class="g-head"><span>PARTS</span><b class="g-count"></b></div>
         <div class="g-list"></div>
-        <div class="g-row">
-          <button class="g-mirror"></button>
-          <button class="g-clear">🗑️ Clear all</button>
-        </div>
-        <div class="g-row">
-          <button class="g-undo">↶ Undo (Ctrl/⌘+Z)</button>
+        <div class="g-tools">
+          <button class="g-mirror" title="Mirror (F)"></button>
+          <button class="g-undo" title="Undo (Ctrl/⌘+Z)">↶ Undo</button>
+          <button class="g-clear" title="Take every part off">🗑 Clear</button>
         </div>
       </div>
-      <div class="g-stats"></div>
+      <div class="g-detail"></div>
+      <div class="g-right">
+        <div class="g-tabs">
+          <button data-tab="stats">STATS</button><button data-tab="chassis">CHASSIS</button><button data-tab="paint">PAINT</button>
+        </div>
+        <div class="g-stats"></div>
+      </div>
       <div class="g-status"></div>
-      <div class="g-help"><b>Left click</b> bolt on · <b>Right click</b> remove · <b>Right drag</b> spin view · <b>Wheel</b> zoom · <b>1-9</b> pick part · <b>R</b> turn piece · <b>F</b> mirror · <b>Ctrl/⌘+Z</b> undo · <b>G</b> back to driving</div>
-      <button class="g-done">DRIVE! (G)</button>`;
+      <div class="g-help">
+        <span><kbd>L-CLICK</kbd> bolt on</span><span><kbd>R-CLICK</kbd> remove</span><span><kbd>R-DRAG</kbd> spin</span>
+        <span><kbd>WHEEL</kbd> zoom</span><span><kbd>1-9</kbd> pick</span><span><kbd>R</kbd> turn piece</span><span><kbd>F</kbd> mirror</span>
+      </div>
+      <button class="g-done">DRIVE <small>G</small></button>`;
     document.body.appendChild(ui);
     this.ui = ui;
+    this.tab = 'stats';
+    this.inspect = null; // the card you clicked last (can be a locked part)
     ui.querySelector('.g-list').addEventListener('click', (e) => {
+      const card = e.target.closest('[data-card]');
+      if (!card) return;
+      this.inspect = card.dataset.card;
+      if (card.dataset.type) this.#select(card.dataset.type);
+      else { this.audio.tick?.(); this.#refreshUI(); }
+    });
+    ui.querySelector('.g-detail').addEventListener('click', (e) => {
       const buy = e.target.closest('[data-buy]');
       if (buy) { this.#buy(buy.dataset.buy); return; }
       const unl = e.target.closest('[data-unlock]');
-      if (unl) { this.#unlock(unl.dataset.unlock); return; }
-      const row = e.target.closest('[data-type]');
-      if (row) this.#select(row.dataset.type);
+      if (unl) this.#unlock(unl.dataset.unlock);
+    });
+    ui.querySelector('.g-tabs').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-tab]');
+      if (!b || b.dataset.tab === this.tab) return;
+      this.tab = b.dataset.tab;
+      this.audio.tick?.();
+      this.#refreshUI();
     });
     ui.querySelector('.g-mirror').addEventListener('click', () => this.#toggleMirror());
-    ui.querySelector('.g-clear').addEventListener('click', () => { this.#remember(); this.car.build.clear(); this.#changed(); });
+    ui.querySelector('.g-clear').addEventListener('click', () => { this.#remember(); this.car.build.clear(); this.audio.hit(); this.#changed(); });
     ui.querySelector('.g-undo').addEventListener('click', () => this.#undo());
     ui.querySelector('.g-done').addEventListener('click', () => this.close());
-    // "Rebuild" buttons for missing body sections
+    // Buttons in the right panel: chassis upgrade, paint jobs, "put it back"
     ui.querySelector('.g-stats').addEventListener('click', (e) => {
       if (e.target.closest('[data-upgrade]')) { this.#upgradeChassis(); return; }
       const paint = e.target.closest('[data-paint]');
@@ -445,30 +511,54 @@ export class Garage {
     if (!list.includes(this.selected)) this.selected = list[0];
     const unlimited = SETTINGS.build.unlimitedParts;
     const souls = Math.floor(this.progress.souls);
-    this.ui.querySelector('.g-souls').innerHTML = `✦ <b>${souls}</b> souls`;
-    const rows = list.map((t, idx) => {
+    const st = this.car.build.stats();
+    this.ui.querySelector('.g-souls').innerHTML = `<span class="ico">✦</span> <b>${souls}</b> <small>SOULS</small>`;
+    this.ui.querySelector('.g-count').textContent = `${st.count} / ${SETTINGS.build.maxParts} bolted on`;
+    // Part cards: what you can bolt on (numbered 1-9), then the locked ones.
+    const cards = list.map((t, idx) => {
       const info = pieceInfo(t);
       const n = this.car.build.inventory[t] || 0;
-      const price = SETTINGS.shop[t]?.price;
-      const cls = ['g-item', t === this.selected ? 'sel' : '', !unlimited && n <= 0 ? 'empty' : '', isSectionPiece(t) ? 'piece' : ''].join(' ');
-      const buy = price != null && !unlimited ? `<button class="g-buy ${souls < price ? 'cant' : ''}" data-buy="${t}">+ Buy ${price} ✦</button>` : '';
-      return `<div data-type="${t}" class="${cls}"><span class="ico">${info.icon}</span>
-        <span class="nm">${idx < 9 ? idx + 1 + '. ' : ''}${info.name}<small>${info.desc}</small></span>
-        <span class="kg"><b>${unlimited ? '∞' : '×' + n}</b><br>${pieceStats(t).mass} kg${buy ? '<br>' + buy : ''}</span></div>`;
+      const cls = ['g-card', t === this.selected ? 'sel' : '', !unlimited && n <= 0 ? 'empty' : '', isSectionPiece(t) ? 'piece' : '', info.boss ? 'boss' : ''].join(' ');
+      return `<button data-card="${t}" data-type="${t}" class="${cls}" title="${info.name}">
+        ${idx < 9 ? `<i class="key">${idx + 1}</i>` : ''}<span class="ico">${info.icon}</span>
+        <span class="nm">${info.name}</span><b class="n">${unlimited ? '∞' : '×' + n}</b></button>`;
     });
-    // Locked parts at the bottom, with their unlock price
-    for (const t of this.#lockedParts()) {
+    const locked = this.#lockedParts().map((t) => {
       const info = pieceInfo(t), cost = SETTINGS.shop[t].unlock;
-      // Boss salvage can't be bought: only the boss drops it.
-      const btn = cost === 'boss' ? `<span class="g-boss">☠ Kill ${bossWithPart(t)}</span>`
-        : `<button class="g-buy unlock ${souls < cost ? 'cant' : ''}" data-unlock="${t}">Unlock ${cost} ✦</button>`;
-      rows.push(`<div class="g-item locked ${info.boss ? 'boss' : ''}"><span class="ico">🔒</span>
-        <span class="nm">${info.name}<small>${info.desc}</small></span>
-        <span class="kg">${btn}</span></div>`);
-    }
-    this.ui.querySelector('.g-list').innerHTML = rows.join('');
-    this.ui.querySelector('.g-mirror').textContent = `🪞 Mirror: ${this.mirror ? 'ON' : 'OFF'} (F)`;
-    this.ui.querySelector('.g-stats').innerHTML = statsHTML(this.car.build.stats()) + bodyHTML(this.car.build) + chassisHTML(this.progress) + paintHTML(this.paints, this.progress);
+      const tag = cost === 'boss' ? '☠ BOSS' : `${cost} ✦`;
+      return `<button data-card="${t}" class="g-card locked ${info.boss ? 'boss' : ''} ${this.inspect === t ? 'sel' : ''}" title="${info.name}">
+        <span class="ico">${info.icon}</span><span class="nm">${info.name}</span><b class="n">${tag}</b></button>`;
+    });
+    this.ui.querySelector('.g-list').innerHTML = `<div class="g-grid">${cards.join('')}</div>`
+      + (locked.length ? `<div class="g-head sub"><span>🔒 LOCKED</span></div><div class="g-grid">${locked.join('')}</div>` : '');
+    // The detail box: the card you clicked (or the selected part).
+    const show = this.inspect && (list.includes(this.inspect) || this.#lockedParts().includes(this.inspect)) ? this.inspect : this.selected;
+    this.ui.querySelector('.g-detail').innerHTML = this.#detailHTML(show, souls, unlimited);
+    const m = this.ui.querySelector('.g-mirror');
+    m.textContent = `⇋ Mirror ${this.mirror ? 'ON' : 'OFF'}`;
+    m.classList.toggle('on', this.mirror);
+    this.ui.querySelectorAll('.g-tabs [data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === this.tab));
+    this.ui.querySelector('.g-stats').innerHTML = this.tab === 'stats' ? statsHTML(st) + bodyHTML(this.car.build)
+      : this.tab === 'chassis' ? chassisHTML(this.progress) : paintHTML(this.paints, this.progress);
+  }
+
+  #detailHTML(t, souls, unlimited) {
+    const info = pieceInfo(t), stats = pieceStats(t);
+    const locked = !isSectionPiece(t) && !this.progress.isUnlocked(t);
+    const shop = SETTINGS.shop[t];
+    const n = this.car.build.inventory[t] || 0;
+    let action = '';
+    if (locked) {
+      action = shop?.unlock === 'boss'
+        ? `<div class="g-boss">☠ Salvage: kill ${bossWithPart(t)} to get it</div>`
+        : `<button class="g-buy unlock ${souls < shop.unlock ? 'cant' : ''}" data-unlock="${t}">🔓 Unlock · ${shop.unlock} ✦</button>`;
+    } else if (shop?.price != null && !unlimited) {
+      action = `<button class="g-buy ${souls < shop.price ? 'cant' : ''}" data-buy="${t}">+ Buy one · ${shop.price} ✦</button>`;
+    } else if (isSectionPiece(t)) action = '<div class="g-blurb">Bolt it back where it was, or anywhere you like.</div>';
+    const desc = (info.desc || '').replace(/^BOSS SALVAGE \([^)]*\)\. /, '');
+    return `<div class="d-top"><span class="d-ico">${info.icon}</span><div><b class="d-nm">${info.name}</b>
+        <small>${stats?.mass ?? '?'} kg${locked ? ' · locked' : ` · ${unlimited ? '∞' : n} in stock`}${info.boss ? ' · <em>BOSS PART</em>' : ''}</small></div></div>
+      <p>${desc}</p>${action}`;
   }
 }
 
@@ -559,10 +649,19 @@ function paintHTML(P, progress) {
 }
 
 function chassisHTML(progress) {
-  const now = progress.tierInfo, next = progress.nextTier;
+  const tiers = SETTINGS.chassisTiers, now = progress.tier, next = progress.nextTier;
   const souls = Math.floor(progress.souls);
+  const pct = (x) => `${Math.round(x * 100)}%`;
+  // The ladder: Muscle Car → Armored Car → Half-Track → HELL TANK
+  const steps = tiers.map((t, i) => {
+    const cls = i < now ? 'done' : i === now ? 'now' : i === now + 1 ? 'next' : 'later';
+    const tag = i < now ? '✔' : i === now ? 'YOU' : `${t.cost} ✦`;
+    return `<div class="g-tier ${cls}"><i>${i + 1}</i><div><b>${t.name}</b>
+      <small>${TIER_BLURB[t.id] || 'where it all starts: light, fast, fragile'}</small>
+      <span class="g-tstats">toughness ${pct(t.hp)} · engine ${pct(t.power)} · lava resist ${pct(t.heatResist)}</span></div><em>${tag}</em></div>`;
+  }).join('');
   const up = next
-    ? `<button class="g-upgrade ${souls < next.cost ? 'cant' : ''}" data-upgrade="1">Upgrade → ${next.name} · ${next.cost} ✦</button><div class="g-blurb">${TIER_BLURB[next.id] || ''}</div>`
+    ? `<button class="g-upgrade ${souls < next.cost ? 'cant' : ''}" data-upgrade="1">UPGRADE → ${next.name} · ${next.cost} ✦</button>`
     : '<div class="g-blurb">Fully upgraded. Go wreck something.</div>';
-  return `<div class="g-sub">CHASSIS</div><div><span>Now</span><b>${now.name}</b></div>${up}`;
+  return `<div class="g-sub">CHASSIS <small>(from car to HELL TANK)</small></div>${up}<div class="g-tiers">${steps}</div>`;
 }
