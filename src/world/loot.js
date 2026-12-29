@@ -52,13 +52,25 @@ export class Loot {
     this.lidGeo = new THREE.BoxGeometry(1.06, 0.1, 0.86);
     this.beamGeo = new THREE.CylinderGeometry(0.15, 0.5, 14, 6, 1, true);
     this.beamGeo.translate(0, 7, 0);
-    this.wood = new THREE.MeshStandardMaterial({ color: 0x7a5530, roughness: 0.9, flatShading: true });
+    this.wood = new THREE.MeshStandardMaterial({ color: 0x3a3330, roughness: 0.55, metalness: 0.5, flatShading: true }); // (a steel ammo crate)
+    this.cornerGeo = new THREE.BoxGeometry(0.2, 0.86, 0.2);
+    this.haloGeo = new THREE.RingGeometry(1.1, 1.35, 32);
+    this.haloGeo.rotateX(-Math.PI / 2);
+    // A soft glow behind the crate (a sprite that always faces you).
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 64;
+    const g = cv.getContext('2d'), grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    grad.addColorStop(0, '#ffffffff'); grad.addColorStop(0.3, '#ffffff70'); grad.addColorStop(1, '#ffffff00');
+    g.fillStyle = grad; g.fillRect(0, 0, 64, 64);
+    this.glowTex = new THREE.CanvasTexture(cv);
     this.mats = {};
     for (const r of RARITIES) {
       const c = RARITY[r].color;
       this.mats[r] = {
         band: new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.6, metalness: 0.5, roughness: 0.4, flatShading: true }),
         beam: new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: r === 'legendary' ? 0.45 : 0.28, depthWrite: false, side: THREE.DoubleSide }),
+        halo: new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }),
+        glow: new THREE.SpriteMaterial({ map: this.glowTex, color: c, transparent: true, opacity: r === 'common' ? 0.35 : 0.7, depthWrite: false, blending: THREE.AdditiveBlending }),
       };
     }
     for (let i = 0; i < SETTINGS.loot.worldCrates; i++) {
@@ -106,12 +118,22 @@ export class Loot {
     const b2 = new THREE.Mesh(this.bandGeo, m.band); b2.position.z = -0.22;
     const lid = new THREE.Mesh(this.lidGeo, m.band); lid.position.y = 0.42;
     for (const o of [box, b1, b2, lid]) { o.castShadow = true; group.add(o); }
+    for (const [x, z] of [[-0.48, -0.38], [0.48, -0.38], [-0.48, 0.38], [0.48, 0.38]]) { // steel corners
+      const k = new THREE.Mesh(this.cornerGeo, this.wood); k.position.set(x, 0, z); group.add(k);
+    }
+    const glow = new THREE.Sprite(m.glow);
+    glow.scale.setScalar(rarity === 'legendary' ? 4.5 : 3);
+    glow.renderOrder = 2;
+    group.add(glow);
     group.scale.setScalar(RARITY[rarity].size * 1.4);
     const beam = new THREE.Mesh(this.beamGeo, m.beam);
+    const halo = new THREE.Mesh(this.haloGeo, m.halo);
+    beam.add(halo);
+    halo.position.y = 0.08;
     group.position.set(at.x, terrain.height(at.x, at.z) + 0.6, at.z);
     beam.position.set(at.x, terrain.height(at.x, at.z), at.z);
     this.scene.add(group, beam);
-    const c = { group, beam, rarity, world, life, vy: 0, landed: true, phase: Math.random() * 6 };
+    const c = { group, beam, halo, rarity, world, life, vy: 0, landed: true, phase: Math.random() * 6 };
     this.crates.push(c);
     return c;
   }
@@ -140,6 +162,9 @@ export class Loot {
       } else g.position.y = floor + Math.sin(this.time * 2 + c.phase) * 0.12;
       g.rotation.y += dt * (c.rarity === 'legendary' ? 1.6 : 0.7);
       c.beam.position.set(g.position.x, floor - 0.6, g.position.z);
+      const pulse = 1 + Math.sin(this.time * 3 + c.phase) * 0.12;
+      c.halo.scale.setScalar(RARITY[c.rarity].size * pulse);
+      c.halo.rotation.y += dt;
       // Dropped crates don't last forever (they blink before they go).
       if ((c.life -= dt) <= 0) { this.#remove(c); continue; }
       const blink = c.life < 10 && Math.sin(this.time * 18) < 0;
@@ -158,7 +183,8 @@ export class Loot {
     fx.audio.hit();
     fx.audio.chime();
     fx.lighting?.flash(pos, c.rarity === 'legendary' ? 2.5 : c.rarity === 'epic' ? 1.4 : 0.6);
-    if (c.rarity === 'legendary') fx.chase?.addShake(0.5);
+    if (c.rarity === 'legendary') { fx.chase?.addShake(0.5); fx.audio.fanfare?.(); fx.hud.flash?.('#ffc830', 0.45); }
+    else if (c.rarity === 'epic') { fx.audio.fanfare?.(); fx.hud.flash?.('#c070ff', 0.25); }
 
     const items = this.#roll(c.rarity, car);
     fx.popups?.add(pos.clone().setY(pos.y + 1.5), `${R.name}!`, { color: R.css, size: c.rarity === 'common' ? 24 : c.rarity === 'rare' ? 30 : 40, life: 1.6, rise: 3.5 });

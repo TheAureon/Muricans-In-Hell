@@ -64,6 +64,10 @@ there).
 - **Luck:** bullets and rams sometimes land a **CRIT!** (2.5x damage), and
   some kills are **LUCKY** (x3 souls) or even a **JACKPOT** (x10). All the
   odds are in `settings.js` under `loot`.
+- **Pause menu (ESC):** resume, the full controls list, SETTINGS (volume,
+  screen shake, controls card, speed lines, FPS counter, damage stats,
+  graphics quality) and quit to title. Settings are also on the title menu.
+  The game pauses by itself if you switch to another window.
 - **Logbook (J):** JOBS, STATS (your lifetime record) and NOTES. **TAB**
   flips pages. STATS is also on the title menu.
 

@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { SETTINGS } from '../settings.js';
 import { terrain } from '../world/terrain.js';
+import { PREFS } from '../core/prefs.js';
 
 export class ChaseCamera {
   constructor(camera) {
@@ -13,7 +14,10 @@ export class ChaseCamera {
     this.kick = 0;
   }
 
-  addShake(amount) { this.kick = Math.min(1.2, this.kick + amount); }
+  // A quick FOV punch: + widens (a big hit), - narrows (a hard landing).
+  punch(deg) { this.fovKick = THREE.MathUtils.clamp((this.fovKick || 0) + deg * PREFS.shake, -8, 10); }
+
+  addShake(amount) { this.kick = Math.min(1.2, this.kick + amount * PREFS.shake); }
 
   update(car, dt, wheel) {
     const C = SETTINGS.camera;
@@ -52,9 +56,12 @@ export class ChaseCamera {
     }
     this.camera.lookAt(this.lookAt);
 
+    this.fovKick = (this.fovKick || 0) * Math.exp(-dt * 9);
     const fov = THREE.MathUtils.lerp(C.fov, C.fovAtTopSpeed, speedRatio);
-    if (Math.abs(this.camera.fov - fov) > 0.01) {
-      this.camera.fov += (fov - this.camera.fov) * Math.min(1, dt * 4);
+    this.fovBase = (this.fovBase ?? this.camera.fov) + (fov - (this.fovBase ?? this.camera.fov)) * Math.min(1, dt * 4);
+    const want = this.fovBase + this.fovKick;
+    if (Math.abs(this.camera.fov - want) > 0.01) {
+      this.camera.fov = want;
       this.camera.updateProjectionMatrix();
     }
   }

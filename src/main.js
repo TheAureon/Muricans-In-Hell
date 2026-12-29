@@ -59,6 +59,7 @@ import { Race } from './world/race.js';
 import { Secrets } from './world/secrets.js';
 import { Loot } from './world/loot.js';
 import { Popups } from './ui/popups.js';
+import { PauseMenu } from './ui/pauseMenu.js';
 import { Events } from './world/events.js';
 import { applyPaint } from './vehicle/carModel.js';
 import { Beacons } from './world/beacon.js';
@@ -224,6 +225,8 @@ async function main() {
   const race = new Race(scene, region, regionSpawn(), { hud, audio, radio, jobs, progress, souls });
   // Hidden stashes (lore notes, souls, secret paint jobs).
   const secrets = new Secrets(scene, region, { hud, audio, radio, jobs, souls, paints });
+  // ESC: the pause menu (controls, settings, quit to title).
+  const pause = new PauseMenu({ audio, onQuit: () => { record.save(); progress.save(); car.build.save(); } });
   // Loot crates and floating "CRIT!" words.
   const popups = new Popups();
   const loot = new Loot(scene, region, { hud, audio, radio, jobs, souls, paints, progress, gore, chase, popups, get lighting() { return lighting; } });
@@ -235,6 +238,11 @@ async function main() {
   // Every kill drops souls (ram kills pay extra).
   demons.onKill = (d, source) => {
     lighting.flash(d.pos, d.def.heavy ? 1.5 : 0.6);
+    if (mode === 'play') {
+      // Juice: big kills freeze the frame, flash and kick the camera.
+      if (d.def.heavy || d.bounty) { freeze(0.09); hud.flash('#ffb070', 0.35); chase.punch(4); }
+      else if (source === 'ram') { freeze(0.025); chase.punch(1.5); }
+    }
     if (mode === 'title') return; // the title-screen movie doesn't earn souls
     const wasBounty = bounty.isBounty(d);
     if (wasBounty) {
@@ -250,7 +258,7 @@ async function main() {
     const luck = roll < L.jackpotChance ? 10 : roll < L.luckyChance ? 3 : 1;
     if (luck > 1) {
       popups.add(d.pos.clone().setY(d.pos.y + 2.5), luck === 10 ? 'JACKPOT x10!' : 'LUCKY x3', { color: luck === 10 ? '#ffd030' : '#7dffb0', size: luck === 10 ? 44 : 30, life: 1.5, rise: 3 });
-      if (luck === 10) { audio.chime(); hud.toast('JACKPOT! That demon was worth 10x the souls!'); }
+      if (luck === 10) { audio.fanfare(); hud.flash('#ffd030', 0.3); hud.toast('JACKPOT! That demon was worth 10x the souls!'); }
       jobs.emit('lucky', { mult: luck });
     }
     souls.burst(d.pos, (P.souls[d.type] || 1) * (source === 'ram' ? P.ramBonus : 1) * (1 + (car.stats.soulMult || 0)) * luck);
@@ -261,6 +269,7 @@ async function main() {
   let lastCritPop = 0;
   demons.onCrit = (d, source) => {
     if (mode !== 'play' || (d.isBoss && d.state === 'dead')) return;
+    if (source === 'ram') { freeze(0.06); hud.flash('#ff6030', 0.25); chase.addShake(0.35); }
     jobs.emit('crit', { source });
     radio.say('firstCrit');
     const now = performance.now();
@@ -300,6 +309,7 @@ async function main() {
       if (death.line) setTimeout(() => speakLine(death.line, death.voice, audio), 500);
     },
     onDefeated: () => {
+      freeze(0.35); hud.flash('#ffffff', 0.6); chase.addShake(1);
       setTimeout(() => salvage(), 4000);
       // A gold crate drops next to you (not out where the boss died: that could be lava or deep water).
       setTimeout(() => { const at = car.currPos.clone().lerp(boss.pos, 10 / Math.max(10, car.currPos.distanceTo(boss.pos))); loot.drop(at.setY(car.currPos.y + 4), { min: 'legendary' }); }, 2500);
@@ -446,6 +456,7 @@ async function main() {
     cutEl.className = 'black';
     setTimeout(() => {
       mode = 'play';
+      hud.showControls();
       car.invulnerable = false;
       lighting.setCinema(false);
       car.reset(true);
@@ -468,6 +479,7 @@ async function main() {
       stats.reset();
       if (boss && boss.state !== 'dead') boss.reset();
       camera.fov = SETTINGS.camera.fov;
+      chase.fovBase = undefined;
       camera.updateProjectionMatrix();
       chase.initialized = false;
       // Start high above and behind the car, then swoop down.
@@ -528,9 +540,17 @@ async function main() {
   const tmp = new THREE.Vector3();
   const tmpAim = new THREE.Vector3();
 
+  let pauseOnBlur = false;
+  let hitStop = 0;
+  const freeze = (s) => { if (mode === 'play') hitStop = Math.max(hitStop, s); };
+  let airT = 0; // how long the car has been in the air (for hard landings)
+  window.addEventListener('blur', () => { if (mode === 'play') pauseOnBlur = true; });
   function frame() {
     timer.update();
-    const dt = Math.min(timer.getDelta(), 0.1);
+    const realDt = Math.min(timer.getDelta(), 0.1);
+    // Hit-stop: on a big hit the world freezes for a split second (punch!).
+    let dt = realDt;
+    if (hitStop > 0) { hitStop -= realDt; dt = realDt * 0.06; }
     elapsed += dt;
 
     const playing = mode === 'play';
@@ -538,6 +558,20 @@ async function main() {
 
     // --- One-shot keys ---
     if (playing) {
+      // Pause (ESC or P; also when the window loses focus). Everything freezes.
+      if (!garage.open && !jobLog.open && (input.wasPressed('Escape') || input.wasPressed('KeyP') || (pauseOnBlur && !pause.open))) {
+        pause.toggle();
+        input.mouse.down = false;
+      }
+      pauseOnBlur = false;
+      if (pause.open) {
+        audio.update(0, 0, 0);
+        aim.mesh.visible = false;
+        lighting.render();
+        input.endFrame();
+        requestAnimationFrame(frame);
+        return;
+      }
       if (input.wasPressed('KeyT')) tuning.toggle();
       if (input.wasPressed('KeyC')) dev.toggle();
       if (input.wasPressed('KeyH')) hud.toggleHelp();
@@ -789,6 +823,21 @@ async function main() {
       loot.update(dt, car, true);
       events.update(dt, car, { allowed: !race.racing && !(boss?.awake && boss.state !== 'dead') && !base?.contains(car.currPos) && !SETTINGS.dev.noEnemies });
       if (!car.wrecked) record.on('drive', { dt, speed: car.speed, airborne: !car.grounded });
+      // Hard landings: a thump, a dust cloud and a camera jolt.
+      if (!car.grounded) airT += dt;
+      else {
+        if (airT > 0.55 && !car.wrecked) {
+          const k = Math.min(1, (airT - 0.4) / 1.5);
+          chase.addShake(0.25 + k * 0.5);
+          chase.punch(-2 - k * 3);
+          audio.thump();
+          for (let i = 0; i < 14 + k * 20; i++) {
+            const a = Math.random() * Math.PI * 2, v = 4 + Math.random() * 6 * (0.5 + k);
+            dust.spawn(tmp.copy(car.position).setY(car.position.y - 0.5), new THREE.Vector3(Math.cos(a) * v, 0.5 + Math.random() * 1.5, Math.sin(a) * v), 0.35 + k * 0.35, 0.8 + Math.random() * 0.6);
+          }
+        }
+        airT = 0;
+      }
       if (!car.wrecked && car.onLava > 0 && car.grounded) jobs.emit('lava', { dt });
       if (!car.wrecked && car.drifting) jobs.emit('drift', { dt });
     }
@@ -939,14 +988,14 @@ async function main() {
   await lighting.precompile();
   if (boss) boss.root.visible = bossShown;
   requestAnimationFrame(frame);
-  showTitleScreen({ region, progress, record, onMenu: () => audio.start(), onStory: () => { radio.markSeen('intro'); return playIntro(); } }).then(async () => {
+  showTitleScreen({ region, progress, record, audio, onMenu: () => audio.start(), onStory: () => { radio.markSeen('intro'); return playIntro(); } }).then(async () => {
     // A brand new game starts with the story.
     if (progress.fresh && !radio.hasSeen('intro')) { radio.markSeen('intro'); await playIntro(); }
     startPlaying();
   });
 
   // Handy for debugging in the browser console.
-  window.HELLDRIVERS = { dev, progress, souls, boss, projectiles, car, chase, lighting, SETTINGS, physics, scene, camera, demons, stats, garage, scrap, region, hazards, gate, travelTo, base, tele, radio, jobs, jobLog, foundry, mirrors, race, bounty, record, secrets, events, loot, popups };
+  window.HELLDRIVERS = { dev, progress, souls, boss, projectiles, car, chase, lighting, SETTINGS, physics, scene, camera, demons, stats, garage, scrap, region, hazards, gate, travelTo, base, tele, radio, jobs, jobLog, foundry, mirrors, race, bounty, record, secrets, events, loot, popups, pause };
 }
 
 // A full-screen message with buttons (graphics trouble).

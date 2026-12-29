@@ -1,17 +1,19 @@
 // Sounds made from code (no audio files): engine, tire screech, gunshot.
 // Browsers only allow sound after the player clicks, so call start() then.
+import { PREFS, onPrefs } from './prefs.js';
 
 export class Audio {
   constructor() {
     this.ctx = null;
     this.muted = false;
+    onPrefs(() => this.applyVolume());
   }
 
   start() {
     if (this.ctx) { this.ctx.resume(); return; }
     const ctx = (this.ctx = new (window.AudioContext || window.webkitAudioContext)());
     this.master = ctx.createGain();
-    this.master.gain.value = 0.35;
+    this.master.gain.value = this.#level();
     this.master.connect(ctx.destination);
 
     // Engine: two buzzy tones through a muffling filter.
@@ -54,10 +56,47 @@ export class Audio {
     this.screechFilter = bp;
   }
 
+  // Loudness of everything: the Volume setting (0 when muted).
+  #level() { return this.muted ? 0 : 0.45 * PREFS.volume ** 1.5; }
+  applyVolume() { if (this.master) this.master.gain.value = this.#level(); }
+
   toggleMute() {
     this.muted = !this.muted;
-    if (this.master) this.master.gain.value = this.muted ? 0 : 0.35;
+    this.applyVolume();
     return this.muted;
+  }
+
+  // Menu sounds: a tick when you move between buttons, a thunk when you pick one.
+  tick() {
+    if (!this.ctx || this.muted) return;
+    const t = this.ctx.currentTime, o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = 'square';
+    o.frequency.setValueAtTime(1400, t);
+    o.frequency.exponentialRampToValueAtTime(700, t + 0.03);
+    g.gain.setValueAtTime(0.035, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.04);
+    o.connect(g).connect(this.master);
+    o.start(t); o.stop(t + 0.06);
+  }
+  select() {
+    if (!this.ctx || this.muted) return;
+    this.#thud(140, 0.18, 0.45);
+    this.#burst({ freq: 2400, type: 'bandpass', q: 3, endFreq: 900, gain: 0.18, length: 0.08 });
+  }
+  // Big moment (legendary crate, jackpot): a rising sparkle.
+  fanfare() {
+    if (!this.ctx || this.muted) return;
+    const t0 = this.ctx.currentTime;
+    [660, 880, 1320, 1760].forEach((f, i) => {
+      const t = t0 + i * 0.07, o = this.ctx.createOscillator(), g = this.ctx.createGain();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(f, t);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.09, t + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
+      o.connect(g).connect(this.master);
+      o.start(t); o.stop(t + 0.4);
+    });
   }
 
   // speedRatio 0..1, throttle -1..1, drift 0..1

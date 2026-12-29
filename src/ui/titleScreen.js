@@ -8,13 +8,9 @@
 // the promise resolves when you start driving.
 import { SETTINGS } from '../settings.js';
 import { REGIONS, PLANNED_REGIONS } from '../regions/index.js';
-import { GFX, QUALITY_LEVELS, QUALITY_ORDER, setQuality } from '../core/graphics.js';
+import { GFX } from '../core/graphics.js';
+import { settingsHTML, bindSettings } from './settingsPanel.js';
 
-const GFX_SUB = {
-  low: 'Fastest. No shadows, simple lighting',
-  medium: 'Shadows, headlights, glowing eyes & lava',
-  high: 'Soft shadows, bloom, explosion flashes',
-};
 
 const HOW_TO = `
   <h3>HOW TO PLAY</h3>
@@ -31,11 +27,12 @@ const HOW_TO = `
     <tr><td>E</td><td>grab scrap that fell off your car</td></tr>
     <tr><td>G</td><td>garage: build, buy, repair</td></tr>
     <tr><td>R</td><td>unstick · <b>BACKSPACE</b> back to the start</td></tr>
-    <tr><td>H · M · C</td><td>hide help · mute · dev / creative mode</td></tr>
+    <tr><td>J</td><td>logbook: jobs, stats, notes</td></tr>
+    <tr><td>ESC</td><td>pause · settings · controls</td></tr>
   </table>
-  <p class="dim">Pieces of your car break off as they take damage. Lose the cabin and the whole run starts over.</p>`;
+  <p class="dim">Pieces of your car break off as they take damage. Lose the cabin and you're wrecked: Doc tows you back and patches you up, but lost parts stay lost.</p>`;
 
-export function showTitleScreen({ region, progress, record, onMenu, onStory }) {
+export function showTitleScreen({ region, progress, record, audio, onMenu, onStory }) {
   const el = document.getElementById('start');
   document.body.classList.add('title-open');
   const regionNo = REGIONS.indexOf(region) + 1;
@@ -57,7 +54,7 @@ export function showTitleScreen({ region, progress, record, onMenu, onStory }) {
     { id: 'story', label: 'STORY', sub: 'How it all started' },
     { id: 'how', label: 'HOW TO PLAY', sub: 'Controls & the basics' },
     { id: 'stats', label: 'STATS', sub: 'Your driving career in Hell' },
-    { id: 'gfx', label: `GRAPHICS: ${GFX.label}`, sub: GFX_SUB[GFX.name] },
+    { id: 'settings', label: 'SETTINGS', sub: `Sound, screen shake, graphics (${GFX.label.toLowerCase()})` },
   ];
   if (!fresh && !SETTINGS.dev.creative) items.push({ id: 'new', label: 'NEW RUN', sub: 'Wipe everything, start over' });
   const menu = el.querySelector('.t-menu');
@@ -68,8 +65,13 @@ export function showTitleScreen({ region, progress, record, onMenu, onStory }) {
   const buttons = [...menu.querySelectorAll('.t-btn')];
   const panel = el.querySelector('.t-panel');
   let sel = 0, confirmNew = false;
-  const select = (i) => { sel = (i + buttons.length) % buttons.length; buttons.forEach((b, n) => b.classList.toggle('sel', n === sel)); };
-  select(0);
+  const select = (i, quiet = false) => {
+    const next = (i + buttons.length) % buttons.length;
+    if (next !== sel && !quiet) audio?.tick();
+    sel = next;
+    buttons.forEach((b, n) => b.classList.toggle('sel', n === sel));
+  };
+  select(0, true);
   el.classList.add('ready');
 
   return new Promise((resolve) => {
@@ -91,6 +93,7 @@ export function showTitleScreen({ region, progress, record, onMenu, onStory }) {
 
     const choose = (i) => {
       const it = items[i];
+      audio?.select();
       if (it.id === 'drive') {
         cleanup();
         el.classList.add('leaving');
@@ -100,20 +103,15 @@ export function showTitleScreen({ region, progress, record, onMenu, onStory }) {
       } else if (it.id === 'story') {
         panel.classList.remove('on'); el.classList.remove('panel-open');
         onStory?.();
-      } else if (it.id === 'how' || it.id === 'stats') {
+      } else if (it.id === 'how' || it.id === 'stats' || it.id === 'settings') {
         const was = panel.dataset.show;
         panel.dataset.show = it.id;
-        panel.innerHTML = it.id === 'how' ? HOW_TO : `<h3>YOUR RECORD</h3>${record?.html() || ''}`;
+        panel.innerHTML = it.id === 'how' ? HOW_TO : it.id === 'settings' ? settingsHTML() : `<h3>YOUR RECORD</h3>${record?.html() || ''}`;
+        if (it.id === 'settings') bindSettings(panel, { audio });
         const on = was !== it.id || !panel.classList.contains('on');
         panel.classList.toggle('on', on);
         el.classList.toggle('panel-open', on);
-      } else if (it.id === 'gfx') {
-        // Next quality level. It needs a restart; come straight back to the menu.
-        const next = QUALITY_ORDER[(QUALITY_ORDER.indexOf(GFX.name) + 1) % QUALITY_ORDER.length];
-        setQuality(next);
-        buttons[i].querySelector('.t-label').innerHTML = `GRAPHICS: ${QUALITY_LEVELS[next].label}<small>Restarting…</small>`;
-        try { sessionStorage.setItem('helldrive.toMenu', '1'); } catch { /* ignore */ }
-        setTimeout(() => location.reload(), 150);
+
       } else if (it.id === 'new') {
         const b = buttons[i];
         if (!confirmNew) {
@@ -139,6 +137,8 @@ export function showTitleScreen({ region, progress, record, onMenu, onStory }) {
       const b = e.target.closest('.t-btn');
       if (b) select(Number(b.dataset.i));
     };
+    // (clicks inside the settings panel shouldn't count as menu clicks)
+    panel.addEventListener('click', (e) => e.stopPropagation());
     const onKey = (e) => {
       if (document.getElementById('intro')) return; // the story is playing
       if (e.code === 'ArrowDown' || e.code === 'KeyS') select(sel + 1);

@@ -470,3 +470,129 @@ body.garage-open #jobs-btn, body.garage-open #jobs, body.garage-open #jcompass {
 #popups { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 6; }
 .pop3d { position: absolute; left: 0; top: 0; font-family: 'Arial Black', Impact, sans-serif; font-weight: 900; font-style: italic; white-space: nowrap; letter-spacing: 1px;
   text-shadow: 0 0 10px currentColor, 0 3px 0 #000, 0 0 2px #000; will-change: transform, opacity; }
+
+/* =====================================================================
+   HUD POLISH: one look for everything on screen while you drive.
+   Dark glass panels, slanted edges, hot orange accents.
+   ===================================================================== */
+:root { --hud-bg: linear-gradient(100deg, #140605e6, #14060599); --hud-line: #ff5020; --hud-ink: #ffe6c0; --hud-dim: #f0d8c8a0;
+  --hud-font: 'Arial Black', Impact, system-ui, sans-serif; }
+
+/* a soft dark frame around the screen (makes it feel like a film, not a debug view) */
+body:not(.gfx-low) #vignette { display: none; }
+#vignette { position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 55%, #0000 55%, #0006 100%); }
+/* speed lines: streaks around the edges that come in at high speed */
+#speedlines { position: absolute; inset: -10%; opacity: 0; transition: opacity 0.25s; mix-blend-mode: screen;
+  background: repeating-conic-gradient(from 0deg at 50% 52%, #fff0 0deg 2.6deg, #ffe6c048 2.8deg 3.1deg, #fff0 3.3deg 7deg);
+  -webkit-mask: radial-gradient(ellipse at 50% 52%, #0000 38%, #000 75%); mask: radial-gradient(ellipse at 50% 52%, #0000 38%, #000 75%);
+  animation: speedspin 0.35s steps(3) infinite; }
+@keyframes speedspin { 0% { transform: rotate(0deg) scale(1); } 50% { transform: rotate(1.3deg) scale(1.02); } 100% { transform: rotate(-1deg) scale(1); } }
+
+/* speedometer: a slanted panel, big italic number, segmented bar */
+#speedo { right: 20px; bottom: 20px; padding: 10px 26px 12px 34px; background: var(--hud-bg); text-shadow: none;
+  clip-path: polygon(18px 0, 100% 0, 100% 100%, 0 100%); border-right: 4px solid var(--hud-line); min-width: 200px; }
+#speedo .sp-row { display: flex; align-items: baseline; justify-content: flex-end; gap: 8px; }
+#speed-num { font: italic 58px/1 var(--hud-font); color: var(--hud-ink); font-variant-numeric: tabular-nums; letter-spacing: -1px; }
+#speed-unit { font: 12px var(--hud-font); letter-spacing: 3px; color: #ff9a60; }
+#speed-bar { width: 220px; height: 9px; margin-top: 8px; border: 0; background: #ffffff14; transform: skewX(-20deg);
+  -webkit-mask: repeating-linear-gradient(90deg, #000 0 9px, #0000 9px 11px); mask: repeating-linear-gradient(90deg, #000 0 9px, #0000 9px 11px); }
+#speed-fill { background: linear-gradient(90deg, #ffcf60, #ff7a20 60%, #ff2a10); transition: width 0.08s; }
+#speedo.red #speed-num { color: #ff7040; text-shadow: 0 0 16px #ff3000; }
+
+/* souls + kills: two pills, top left */
+#souls, #killpill { left: 14px; padding: 5px 16px 5px 12px; background: var(--hud-bg); border-left: 3px solid #5ac8ff;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 10px) 100%, 0 100%); font: 22px var(--hud-font); }
+#souls { top: 14px; }
+#souls small, #killpill small { font: 10px var(--hud-font); letter-spacing: 2px; margin-left: 2px; }
+#killpill { position: absolute; top: 54px; font-size: 16px; color: var(--hud-ink); border-left-color: var(--hud-line); }
+#killpill .ico { color: #ff7050; }
+#killpill small { color: var(--hud-dim); }
+#radio { top: 92px; }
+body.garage-open #killpill { display: none !important; }
+
+/* debug-ish things: only when turned on in SETTINGS */
+#fps { display: none; top: auto; bottom: 6px; left: 50%; transform: translateX(-50%); }
+body.show-fps #fps { display: block; }
+#stats { display: none; top: 14px; right: 14px; background: var(--hud-bg); border-right: 3px solid var(--hud-line); }
+body.show-combat #stats { display: block; }
+
+/* controls card: bottom left, fades away on its own */
+#help { display: block; left: 18px; bottom: 18px; padding: 12px 16px 12px 14px; background: var(--hud-bg); border-left: 3px solid var(--hud-line);
+  font: 13px/1.3 system-ui, sans-serif; transition: opacity 0.8s, transform 0.8s; }
+#help.hidden { display: block; opacity: 0; transform: translateX(-20px); }
+#help .h-title { font: 12px var(--hud-font); letter-spacing: 3px; color: #ff9a60; margin-bottom: 8px; }
+#help .h-title small { font: 10px system-ui, sans-serif; letter-spacing: 1px; color: var(--hud-dim); margin-left: 8px; }
+#help .h-grid { display: grid; grid-template-columns: auto 1fr; gap: 5px 10px; align-items: center; }
+#help kbd, #pause kbd { font: 10px var(--hud-font); letter-spacing: 1px; color: var(--hud-ink); background: #ffffff14; border: 1px solid #ffffff30;
+  border-bottom-width: 2px; border-radius: 4px; padding: 2px 6px; text-align: center; min-width: 26px; }
+#help span { color: #f0d8c8; }
+
+/* compass + job arrow: same glass, slanted */
+#compass, #jcompass { background: var(--hud-bg); border-radius: 0; clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+  padding: 6px 22px; font: 12px var(--hud-font); letter-spacing: 2px; }
+
+/* corner buttons */
+#garage-btn, #jobs-btn { border-radius: 0; clip-path: polygon(12px 0, 100% 0, 100% 100%, 0 100%); padding-left: 20px; border-width: 0 3px 0 0; }
+#garage-btn { bottom: 128px; } #jobs-btn { bottom: 182px; }
+
+/* "[E] grab scrap" style prompts */
+#prompt { border: 0; border-left: 3px solid #40ffd0; border-radius: 0; background: linear-gradient(90deg, #06201ce6, #06201ca0);
+  font: 14px var(--hud-font); letter-spacing: 1px; padding: 9px 18px; }
+
+/* big moments */
+#banner b { font-style: italic; }
+#banner small { background: #0008; display: inline-block; padding: 4px 12px; }
+#wrecked { font-style: italic; letter-spacing: 4px; }
+#cabin-warn { font-style: italic; bottom: 120px; }
+
+/* ---- PAUSE MENU (ESC) ---- */
+#pause { position: fixed; inset: 0; z-index: 8; display: none; color: #fff; font-family: var(--hud-font);
+  background: radial-gradient(ellipse at 30% 50%, #1a0505d0, #050101f0); backdrop-filter: blur(3px); }
+#pause.on { display: block; animation: fadein 0.18s ease-out; }
+body.paused canvas { cursor: default; }
+body.paused #hud { filter: blur(2px) brightness(0.6); }
+#pause .p-title { position: absolute; left: clamp(20px, 7vw, 110px); top: 14vh; font: italic clamp(40px, 6vw, 76px) var(--hud-font); color: #ff5020;
+  letter-spacing: 4px; text-shadow: 0 0 26px #ff2000, 0 5px 0 #600; }
+#pause .p-sub { position: absolute; left: clamp(20px, 7vw, 110px); top: calc(14vh + clamp(52px, 7vw, 92px)); font: 13px system-ui, sans-serif;
+  letter-spacing: 3px; color: #ffcf9a; text-transform: uppercase; }
+#pause .p-col { position: absolute; left: clamp(20px, 7vw, 110px); top: calc(14vh + clamp(100px, 11vw, 150px)); display: flex; flex-direction: column; gap: 10px; }
+#pause .t-btn, #start .t-btn { position: relative; }
+#pause .t-btn { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; gap: 14px; width: min(360px, 86vw);
+  padding: 10px 22px 10px 16px; background: linear-gradient(90deg, #1a0806e6, #1a080670); border-left: 4px solid #ff502060;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 16px) 100%, 0 100%); transition: transform 0.15s, background 0.15s, border-color 0.15s; }
+#pause .t-btn .t-arrow { color: #ff5020; font-size: 14px; opacity: 0; transform: translateX(-6px); transition: all 0.15s; }
+#pause .t-btn .t-label { font-size: 20px; letter-spacing: 2px; color: #f0d8c8; }
+#pause .t-btn.sel { transform: translateX(10px); border-left-color: #ff5020; background: linear-gradient(90deg, #ff502055, #ff3a0a10); }
+#pause .t-btn.sel .t-arrow { opacity: 1; transform: none; }
+#pause .t-btn.sel .t-label { color: #fff; text-shadow: 0 0 14px #ff5020; }
+#pause .t-btn.danger .t-label { color: #ff6a50; }
+#pause .p-panel { position: absolute; right: clamp(16px, 6vw, 100px); top: 50%; transform: translateY(-50%); width: min(440px, 88vw); max-height: 82vh; overflow-y: auto;
+  background: #0e0404ee; border: 1px solid #ff502050; border-top: 3px solid #ff5020; padding: 18px 22px; font: 14px/1.5 system-ui, sans-serif; color: #f0d8c8;
+  box-shadow: 0 20px 60px #000c; display: none; }
+#pause .p-panel.on { display: block; animation: fadein 0.2s; }
+#pause .p-panel h3, .set h3 { margin: 0 0 10px; font: 20px var(--hud-font); letter-spacing: 2px; color: #ffb070; }
+#pause .p-keys { display: grid; grid-template-columns: auto 1fr; gap: 7px 12px; align-items: center; }
+#pause .p-foot { position: absolute; left: 0; right: 0; bottom: 3vh; text-align: center; font: 11px system-ui; letter-spacing: 2px; color: #fff6; text-transform: uppercase; }
+
+/* settings rows (pause menu + title menu) */
+.set .set-row { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 12px; width: 100%; padding: 9px 0; border-bottom: 1px solid #ffffff12;
+  font: 14px system-ui, sans-serif; color: #f0d8c8; cursor: pointer; }
+.set .set-row > span { flex: 1; font: 13px var(--hud-font); letter-spacing: 1px; color: var(--hud-ink); }
+.set .set-row small { display: block; font: 11px system-ui, sans-serif; letter-spacing: 0; color: var(--hud-dim); margin-top: 2px; }
+.set input[type=range] { width: 140px; accent-color: #ff5020; cursor: pointer; }
+.set .set-val { width: 42px; text-align: right; font: 12px var(--hud-font); color: #ffcf9a; }
+.set .set-tog i { width: 38px; height: 20px; border-radius: 10px; background: #ffffff20; position: relative; transition: background 0.15s; flex: none; }
+.set .set-tog i::after { content: ''; position: absolute; left: 3px; top: 3px; width: 14px; height: 14px; border-radius: 50%; background: #f0d8c8; transition: left 0.15s; }
+.set .set-tog.on i { background: #ff5020; }
+.set .set-tog.on i::after { left: 21px; background: #fff; }
+.set .set-seg { display: flex; }
+.set .set-seg button { all: unset; cursor: pointer; padding: 5px 10px; font: 11px var(--hud-font); letter-spacing: 1px; color: var(--hud-dim); background: #ffffff10; }
+.set .set-seg button.on { background: #ff5020; color: #fff; }
+.set .set-seg button:hover { color: #fff; }
+
+@media (max-width: 760px) {
+  #speedo { min-width: 0; padding: 6px 16px 8px 24px; } #speed-num { font-size: 40px; } #speed-bar { width: 140px; }
+  #help { display: none; }
+  #pause .p-panel { position: static; transform: none; margin: 60vh 16px 0; width: auto; }
+}
+#flash { position: absolute; inset: 0; opacity: 0; mix-blend-mode: screen; }

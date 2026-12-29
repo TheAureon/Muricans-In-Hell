@@ -3,7 +3,8 @@
 // lighting model the materials use) can only be set at start-up.
 //
 //   LOW     fastest: simple lighting model, no shadows, no extra lights
-//   MEDIUM  shadows, headlights, muzzle-flash light, glowing eyes and lava
+//   MEDIUM  shadows, headlights, muzzle-flash light, glowing eyes and lava,
+//           bloom and the color grade (the film look)
 //   HIGH    everything on Medium plus soft shadows, bloom (bright things
 //           glow), filmic colors, explosion flashes and sharper rendering
 import * as THREE from 'three';
@@ -13,15 +14,15 @@ const KEY = 'helldrive.graphics';
 export const QUALITY_LEVELS = {
   low: {
     label: 'LOW', pixelRatio: 1, antialias: false, shadows: false, shadowSize: 1024, softShadows: false,
-    lambert: true, bloom: false, toneMapping: false, carLights: false, flashLights: false, glow: 0.8, embers: 250,
+    lambert: true, bloom: false, grade: false, toneMapping: false, carLights: false, flashLights: false, glow: 0.8, embers: 250,
   },
   medium: {
     label: 'MEDIUM', pixelRatio: 1.25, antialias: true, shadows: true, shadowSize: 1024, softShadows: false,
-    lambert: false, bloom: false, toneMapping: true, carLights: true, flashLights: false, glow: 1.2, embers: 400,
+    lambert: false, bloom: true, bloomSamples: 2, grade: true, toneMapping: true, carLights: true, flashLights: false, glow: 1.2, embers: 400,
   },
   high: {
     label: 'HIGH', pixelRatio: 2, antialias: true, shadows: true, shadowSize: 2048, softShadows: true,
-    lambert: false, bloom: true, toneMapping: true, carLights: true, flashLights: true, glow: 1.5, embers: 600,
+    lambert: false, bloom: true, bloomSamples: 4, grade: true, toneMapping: true, carLights: true, flashLights: true, glow: 1.5, embers: 600,
   },
 };
 export const QUALITY_ORDER = ['low', 'medium', 'high'];
@@ -45,3 +46,6 @@ export function litMaterial(params = {}) {
   }
   return new THREE.MeshStandardMaterial(params);
 }
+
+// (so the CSS knows: e.g. Low gets a CSS vignette, the others get the shader one)
+if (typeof document !== 'undefined') document.body?.classList.add(`gfx-${GFX.name}`);

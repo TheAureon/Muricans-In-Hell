@@ -1,26 +1,33 @@
 // On-screen display: speedometer, drift label, crosshair, help, start screen.
 const KMH = 3.6; // 1 m/s = 3.6 km/h
+import { PREFS } from '../core/prefs.js';
 
 export class Hud {
   constructor() {
     document.getElementById('hud').innerHTML = `
+      <div id="vignette"></div>
+      <div id="flash"></div>
+      <div id="speedlines"></div>
       <div id="speedo">
-        <div id="speed-num">0</div>
-        <div id="speed-unit">KM/H</div>
+        <div class="sp-row"><div id="speed-num">0</div><div id="speed-unit">KM/H</div></div>
         <div id="speed-bar"><div id="speed-fill"></div></div>
       </div>
       <div id="drift">DRIFT!</div>
       <div id="airborne">AIR!</div>
-      <div id="help">
-        <b>W / S</b> gas / brake &amp; reverse<br>
-        <b>A / D</b> steer<br>
-        <b>SPACE</b> handbrake (drift!)<br>
-        <b>MOUSE</b> aim &nbsp; <b>CLICK</b> (hold) fire<br>
-        <b>RAM</b> demons at 40+ km/h to splat them<br>
-        <b>E</b> grab scrap that fell off your car<br>
-        <b>WHEEL</b> zoom &nbsp; <b>R</b> unstick &nbsp; <b>BACKSPACE</b> back to start<br>
-        <b>G</b> garage (at base) &nbsp; <b>F</b> teleport (on a pad) &nbsp; <b>J</b> jobs<br>
-        <b>C</b> dev/creative &nbsp; <b>T</b> tuning panel &nbsp; <b>M</b> mute &nbsp; <b>H</b> hide help
+      <div id="help" class="hidden">
+        <div class="h-title">CONTROLS <small>H to show / hide</small></div>
+        <div class="h-grid">
+          <kbd>W S</kbd><span>gas · brake / reverse</span>
+          <kbd>A D</kbd><span>steer</span>
+          <kbd>SPACE</kbd><span>handbrake (drift!)</span>
+          <kbd>MOUSE</kbd><span>aim · hold <b>CLICK</b> to fire</span>
+          <kbd>RAM</kbd><span>demons at 40+ km/h</span>
+          <kbd>E</kbd><span>grab scrap</span>
+          <kbd>G</kbd><span>garage (at base)</span>
+          <kbd>J</kbd><span>logbook (jobs)</span>
+          <kbd>R</kbd><span>unstick</span>
+          <kbd>ESC</kbd><span>pause &amp; settings</span>
+        </div>
       </div>
       <div id="fps"></div>
       <div id="crosshair"></div>
@@ -28,6 +35,7 @@ export class Hud {
       <div id="prompt"></div>
       <div id="toasts"></div>
       <div id="souls"><span class="ico">✦</span> <b>0</b> <small>SOULS</small></div>
+      <div id="killpill"><span class="ico">☠</span> <b id="kills">0</b> <small>KILLS</small></div>
       <button id="garage-btn" title="Garage (G)"><span class="gb-ico">🔧</span><span class="gb-txt">GARAGE<small>G</small></span></button>
       <button id="jobs-btn" title="Job board (J)"><span class="gb-ico">📋</span><span class="gb-txt">JOBS<small>J</small></span><i class="jb-new"></i></button>
       <div id="jobs"></div>
@@ -40,15 +48,17 @@ export class Hud {
       <div id="water-warn"><b></b><small></small></div>
       <div id="travel"><span></span></div>
       <div id="stats">
-        <div><span>KILLS</span> <b id="kills">0</b></div>
         <div class="dpm-title">DAMAGE / MINUTE</div>
         <div><span>GUN</span> <b id="dpm-gun">0</b></div>
         <div><span>RAM</span> <b id="dpm-ram">0</b></div>
       </div>
       <div id="splat"></div>
       <div id="hurt"></div>
-      <div id="wrecked">WRECKED!<small>starting over: fresh car, starting kit…</small></div>`;
+      <div id="wrecked">WRECKED!<small>Doc is towing you back…</small></div>`;
     this.speedNum = document.getElementById('speed-num');
+    this.speedo = document.getElementById('speedo');
+    this.speedLines = document.getElementById('speedlines');
+    this.flashEl = document.getElementById('flash');
     this.speedFill = document.getElementById('speed-fill');
     this.drift = document.getElementById('drift');
     this.air = document.getElementById('airborne');
@@ -200,7 +210,12 @@ export class Hud {
   update(car, topSpeed, dt, mouse) {
     const kmh = car.speed * KMH;
     this.speedNum.textContent = Math.round(kmh);
-    this.speedFill.style.width = `${Math.min(100, (car.speed / topSpeed) * 100)}%`;
+    const frac = Math.min(1, car.speed / topSpeed);
+    this.speedFill.style.width = `${frac * 100}%`;
+    this.speedo.classList.toggle('red', frac > 0.9);
+    // Speed lines at the edges of the screen when you're really moving.
+    const lines = PREFS.speedLines ? Math.max(0, (frac - 0.55) / 0.45) : 0;
+    this.speedLines.style.opacity = lines.toFixed(2);
     this.drift.classList.toggle('on', car.drifting);
     this.air.classList.toggle('on', !car.grounded);
     this.crosshair.style.transform = `translate(${mouse.x}px, ${mouse.y}px)`;
@@ -212,6 +227,17 @@ export class Hud {
       this.fpsFrames = 0;
       this.fpsTime = 0;
     }
+  }
+
+  // A quick colored flash over the whole screen (big hits, jackpots, bosses).
+  flash(color = '#fff', strength = 0.4) {
+    const el = this.flashEl;
+    el.style.background = `radial-gradient(ellipse at 50% 50%, ${color}00 20%, ${color} 120%)`;
+    el.style.transition = 'none';
+    el.style.opacity = strength;
+    void el.offsetWidth;
+    el.style.transition = 'opacity 0.35s ease-out';
+    el.style.opacity = 0;
   }
 
   // Short message that floats up and fades (e.g. "+1 Machine Gun").
@@ -228,7 +254,15 @@ export class Hud {
     this.prompt.classList.toggle('on', !!text);
   }
 
-  toggleHelp() { this.help.classList.toggle('hidden'); }
+  toggleHelp() { clearTimeout(this.helpTimer); this.help.classList.toggle('hidden'); }
+
+  // When you start driving: the controls card, which fades after a while.
+  showControls(seconds = 25) {
+    if (!PREFS.controls) return;
+    this.help.classList.remove('hidden');
+    clearTimeout(this.helpTimer);
+    this.helpTimer = setTimeout(() => this.help.classList.add('hidden'), seconds * 1000);
+  }
 
   // The corner garage button: lit up when you can use it (at the base).
   garageButton(available, hint) {

@@ -57,6 +57,18 @@ export class Dust {
   }
 }
 
+// A soft round dot (for embers and snow).
+let _dot = null;
+function dotTexture() {
+  if (_dot) return _dot;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 32;
+  const g = cv.getContext('2d'), grad = g.createRadialGradient(16, 16, 0, 16, 16, 16);
+  grad.addColorStop(0, '#fff'); grad.addColorStop(0.35, '#ffffffc0'); grad.addColorStop(1, '#fff0');
+  g.fillStyle = grad; g.fillRect(0, 0, 32, 32);
+  return (_dot = new THREE.CanvasTexture(cv));
+}
+
 // ---------------- Glowing embers floating around the player ----------------
 export class Embers {
   // (Ice Hell: { color, size, fall: true } makes it snow instead.)
@@ -71,7 +83,11 @@ export class Embers {
     }
     this.geo = new THREE.BufferGeometry();
     this.geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    this.points = new THREE.Points(this.geo, new THREE.PointsMaterial({ color, size, fog: true }));
+    // Soft round glowing dots (not hard squares).
+    this.points = new THREE.Points(this.geo, new THREE.PointsMaterial({
+      color, size: size * 1.8, fog: true, map: dotTexture(), transparent: true, depthWrite: false,
+      blending: fall ? THREE.NormalBlending : THREE.AdditiveBlending,
+    }));
     this.points.frustumCulled = false;
     scene.add(this.points);
   }

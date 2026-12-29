@@ -13,8 +13,39 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { GFX } from '../core/graphics.js';
 import { updateSceneryDistance } from './ground.js';
+
+// THE COLOR GRADE: the last step of the picture (Medium and High). A bit
+// more contrast, hot highlights and cool shadows, a dark frame around the
+// edges, a touch of color fringing in the corners and some film grain.
+const GRADE = {
+  uniforms: { tDiffuse: { value: null }, time: { value: 0 } },
+  vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: `
+    uniform sampler2D tDiffuse; uniform float time; varying vec2 vUv;
+    float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+    void main() {
+      vec2 d = vUv - 0.5;
+      float r2 = dot(d, d);
+      // color fringing, only near the corners
+      vec2 off = d * r2 * 0.012;
+      vec3 c = vec3(texture2D(tDiffuse, vUv + off).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - off).b);
+      // contrast (S-curve) and a little extra saturation
+      c = clamp(c, 0.0, 1.0);
+      c = mix(c, c * c * (3.0 - 2.0 * c), 0.35);
+      float l = dot(c, vec3(0.299, 0.587, 0.114));
+      c = mix(vec3(l), c, 1.12);
+      // split toning: shadows a bit teal, highlights a bit warm
+      c += mix(vec3(-0.012, 0.01, 0.03), vec3(0.03, 0.012, -0.02), smoothstep(0.15, 0.75, l));
+      // vignette
+      c *= 1.0 - smoothstep(0.18, 0.75, r2 * 1.6) * 0.38;
+      // grain
+      c += (hash(vUv * 1000.0 + time) - 0.5) * 0.035;
+      gl_FragColor = vec4(c, 1.0);
+    }`,
+};
 
 export class Lighting {
   constructor({ renderer, scene, camera, lights, car }) {
@@ -60,13 +91,14 @@ export class Lighting {
 
     if (GFX.bloom) {
       // Render into a multisampled target (keeps edges smooth), then bloom.
-      const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+      const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: GFX.bloomSamples ?? 4 });
       this.composer = new EffectComposer(renderer, rt);
       this.composer.addPass(new RenderPass(scene, camera));
       const size = new THREE.Vector2(window.innerWidth, window.innerHeight);
       this.bloom = new UnrealBloomPass(size, 0.4, 0.4, 0.86);
       this.composer.addPass(this.bloom);
       this.composer.addPass(new OutputPass());
+      if (GFX.grade) { this.grade = new ShaderPass(GRADE); this.composer.addPass(this.grade); }
       this.composer.setSize(window.innerWidth, window.innerHeight);
       window.addEventListener('resize', () => this.composer.setSize(window.innerWidth, window.innerHeight));
     }
@@ -95,7 +127,7 @@ export class Lighting {
       this.renderer.toneMappingExposure = S.exposure;
     }
     if (this.headlights) for (const h of this.headlights) h.intensity = on ? 16 : 9;
-    if (this.bloom) { this.bloom.strength = on ? 0.6 : 0.4; this.bloom.threshold = on ? 0.82 : 0.86; }
+    if (this.bloom) { this.bloom.strength = on ? 0.6 : GFX.name === 'high' ? 0.45 : 0.35; this.bloom.threshold = on ? 0.82 : 0.86; }
   }
 
   // The guns just fired.
@@ -111,6 +143,7 @@ export class Lighting {
   }
 
   update(dt, boss) {
+    if (this.grade) this.grade.uniforms.time.value = (this.grade.uniforms.time.value + dt) % 100;
     const fade = Math.exp(-dt * 18);
     if (this.gunLight) this.gunLight.intensity *= fade;
     if (this.boom) this.boom.intensity *= Math.exp(-dt * 7);
