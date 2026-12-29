@@ -65,6 +65,7 @@ there).
   some kills are **LUCKY** (x3 souls) or even a **JACKPOT** (x10). All the
   odds are in `settings.js` under `loot`.
 - **Pause menu (ESC):** resume, the full controls list, SETTINGS (volume,
+- **Infernal Petroleum scenery:** every region is dotted with the oil company's stuff: oil derricks with burning gas flares and smoke, nodding pumpjacks, raised pipelines you can drive under, billboards ("WE DRILL DEEPER"), burning oil barrels, glowing cracks and scorch marks. In canyons the big things stand up on the cliff tops so the road stays clear. (src/world/landmarks.js)
   screen shake, controls card, speed lines, FPS counter, damage stats,
   graphics quality) and quit to title. Settings are also on the title menu.
   The game pauses by itself if you switch to another window.

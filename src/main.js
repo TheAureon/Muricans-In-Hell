@@ -7,6 +7,7 @@ import { Input } from './core/input.js';
 import { Audio } from './core/audio.js';
 import { createScene } from './world/scene.js';
 import { createGround } from './world/ground.js';
+import { Landmarks } from './world/landmarks.js';
 import { Dust, Embers, AimMarker } from './world/effects.js';
 import { Gore } from './world/gore.js';
 import { Scrap } from './world/scrap.js';
@@ -95,6 +96,7 @@ async function main() {
   if (region.mirror) setupMirrorEnv(renderer); // (the chrome reflections of the Mirror Wastes)
   const hazards = new Hazards(scene, region);
   const groundInfo = createGround(scene, physics, region, hazards);
+  const landmarks = new Landmarks(scene, physics, region, groundInfo.keepClear); // (oil derricks, pumpjacks, billboards, fires, smoke)
   if (region.indoor) createFactoryHall(scene, physics, region, groundInfo.keepClear); // (the Iron Foundry's roof, columns and walls)
   if (region.mirror && region.mirror.ceiling !== false) createMirrorCeiling(scene, region); // (the Mirror Wastes' mirrored sky)
   if (region.goldenRoad) createGoldenRoad(scene, region, hazards); // (The Throne)
@@ -970,6 +972,7 @@ async function main() {
     popups.update(dt, camera);
     stats.tick(dt);
     embers.update(dt, car.position);
+    landmarks.update(dt, camera.position);
     followPlayer(car.position);
 
     const driftAmount = car.grounded ? THREE.MathUtils.clamp((Math.abs(car.sidewaysSpeed) - 2) / 10, 0, 1) : 0;
@@ -995,7 +998,7 @@ async function main() {
   });
 
   // Handy for debugging in the browser console.
-  window.HELLDRIVERS = { dev, progress, souls, boss, projectiles, car, chase, lighting, SETTINGS, physics, scene, camera, demons, stats, garage, scrap, region, hazards, gate, travelTo, base, tele, radio, jobs, jobLog, foundry, mirrors, race, bounty, record, secrets, events, loot, popups, pause };
+  window.HELLDRIVERS = { dev, progress, souls, boss, projectiles, car, chase, lighting, SETTINGS, physics, scene, camera, demons, stats, garage, scrap, region, hazards, gate, travelTo, base, tele, radio, jobs, jobLog, foundry, mirrors, race, bounty, record, secrets, events, loot, popups, pause, landmarks };
 }
 
 // A full-screen message with buttons (graphics trouble).
